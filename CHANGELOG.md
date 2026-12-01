@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-01
+
+- **sqlsim: the SQL simulator plugins for <sem-shell> (#114).** Four
+  plugin bundles (`proxysql-admin`, `mysql`, `psql`, `sqlsim-bash`) over
+  an in-memory ProxySQL simulator (src/terminal/plugins/sqlsim/): the
+  three-layer memory/runtime/disk model with LOAD/SAVE semantics, port
+  routing (6032 admin / 6033 user / 3306 direct) and the recorded
+  evidence strings (ERROR 1045 denial, batch `-N -e`, `dbfile_bytes`);
+  a versioned lab-event contract (`sem-shell:command|checkpoint|
+  lab-complete|hint`, contractVersion 1, bubbles+composed for the
+  THERRO-138 grader); the `lab` attribute (bundled `add-backend` lab or
+  inline JSON) with transcript announcements through the role=log live
+  region; demo page web/demo/sql-sim.html; docs/SQL-SIM.md.
 ## 2026-11-24
 
 - **feat(semext): `semext-draftamo-diagram` native JSON export/rehydration (THEROB-170, epic THEROB-130).** The element syncs a hidden `<semext-draftamo-data>` payload child — the native, versioned graph JSON (`v: 1`, `kind`, optional `label`, `nodes`, `edges`) — as the LAST child of the host and outside the `data-sem-chrome` container, so an exported document keeps it through `serialize()` + `sanitizeHtml()` (element carrier, not script). Authored diagrams re-emit after every re-render (compare-before-write, no churn); with no authored children `parseDiagram` hydrates from the payload — authored children win over a stale one and re-sync it; an invalid payload warns once and renders nothing. New `graphToJson`/`graphFromJson` strict v1 codec (`draftamo-diagram-model.ts`): null on any invalid input, never throws. Extraction mints ONE `semext-draftamo-diagram` record whose `graph` field carries the same v1 JSON; the node/edge/data children mint nothing, so records are identical with JS on or off; JS-off the payload is `display:none` (vocabulary CSS). Spec `spec/schema/semext/draftamo-diagram.md` "Data payload (export & rehydration)". Tests: 8 new scenarios, 21/21 green (#113).
