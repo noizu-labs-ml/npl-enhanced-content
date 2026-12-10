@@ -1,5 +1,67 @@
 # Changelog
 
+## 2026-12-02
+- **fix(cdn): publish-cdn Install-mc step — dl.min.io 410 (#121, SEMTEX-074 follow-up).** The first CDN-publish release (main run 46804180941) failed at `Install mc`: `https://dl.min.io/client/mc/release/linux-amd64/mc` now serves HTTP 410 Gone (MinIO retired the unversioned community download path). The step now pins the `mc.linux-amd64` release asset (`RELEASE.2025-08-13T08-35-41Z`) from the minio/mc GitHub releases. Tests/build/bump-chart were all green on the failed run — only the mc download regressed upstream.
+
+## 2026-12-01
+- **sqlsim: query-rule routing on the 6033 user plane (SEMTEX-075).** 6033 statements now match the RUNTIME `mysql_query_rules` chain (active=1 rules in rule_id order; `match_digest` against the ProxySQL-style digest, `match_pattern` against raw text; `apply=1` stops the chain, `apply=0` continues) and fall back to the user's `default_hostgroup`. Routing is observable via `stats_mysql_query_rules.hits`, a new `Queries` column on `stats_mysql_connection_pool` and resolved-hostgroup `stats_mysql_query_digest` rows, so a LabRunner checkpoint can prove routing happened; memory-only rules never route until `LOAD MYSQL QUERY RULES TO RUNTIME` (the three-layer lesson made observable). `mysql_query_rules` gains `active` + `match_digest` columns. Tests: `test/unit/sqlsim-routing.test.ts` (11); docs: `docs/SQL-SIM.md`.
+- **CDN payload: shell + sqlsim + SRI manifest (SEMTEX-074).** The gated `publish-cdn` job now ships `semtext-js-shell.js` (+ its manifest and the lazy `nano-app.js` chunk the shell's import graph needs) and `semtext-sqlsim.js` under the immutable `/<version>/` prefix, and emits a per-file `sri-manifest.json` (sha384) so hosts can pin `integrity` attributes; `docs/integration-quickstart.md` gains a Next.js client-component embed recipe (dynamic script injection, required `crossOrigin` for SRI, CSP lines).
+- **CI green on develop: SEMTEX-073 (#117).** cypress-io/github-action v6→v7 (v6 wait-on/got@11 crashed on runner Node 24.20+ with ERR_SOCKET_CLOSED_BEFORE_CONNECTION, cypress-io/github-action#1873 — it had masked all real e2e failures since ~11-17); extraction collisions fixed (`agent-kit-ref`/`agent-kit-ticket-ref` and `semext-*` no longer mint plain records); stale semext zero-record assertion narrowed to the deliberate `semext-draftamo-diagram`; built-page nano fix — the build now mirrors the `nano-app.js` chunk to `dist/terminal/apps/nano/` + `dist/demo/terminal/apps/nano/`, the paths rollup's specifier rewrite actually resolves (first `nano` on any built page 404'd and exited 1 since the 11-11 ES-chunk split); shell-spec fixes (real `demo/index.html`, special-char typing, cold-load timeouts). Budget raises with written justification: semtext.js 175→196 KB (sem-tui #90), semtext-agent 24→32 KB (#113); sqlsim lazy chunk 43.1 KB.
+
+- **sqlsim: the SQL simulator plugins for <sem-shell> (#114).** Four
+  plugin bundles (`proxysql-admin`, `mysql`, `psql`, `sqlsim-bash`) over
+  an in-memory ProxySQL simulator (src/terminal/plugins/sqlsim/): the
+  three-layer memory/runtime/disk model with LOAD/SAVE semantics, port
+  routing (6032 admin / 6033 user / 3306 direct) and the recorded
+  evidence strings (ERROR 1045 denial, batch `-N -e`, `dbfile_bytes`);
+  a versioned lab-event contract (`sem-shell:command|checkpoint|
+  lab-complete|hint`, contractVersion 1, bubbles+composed for the
+  THERRO-138 grader); the `lab` attribute (bundled `add-backend` lab or
+  inline JSON) with transcript announcements through the role=log live
+  region; demo page web/demo/sql-sim.html; docs/SQL-SIM.md.
+- **fix(sqlsim): address the Robot Reviews findings on #114 (SEMTEX-071
+  follow-up).** Aggregate SELECTs on the user plane (`COUNT(*)`,
+  `COUNT(col)`, `SUM/MIN/MAX` over the matching rows, before LIMIT;
+  mixed aggregate+column SELECT answers ERROR 1140; headers spell
+  aggregates as written and honor aliases); checkpoint WHERE strings
+  that fail to parse now fail CLOSED with a console.warn instead of
+  match-all; `sem-shell:command` detail redacts inline passwords
+  (`-p<pw>`, `-p <pw>`, `--password=`, `--password <pw>`, `PGPASSWORD=`,
+  `MYSQL_PWD=` -> `***`; quoted values redact whole; port `-P` untouched) while the runner hook keeps the raw line;
+  backend `users` table state persists per session (fresh copy per
+  resolve made UPDATEs evaporate) with `resetBackends()` for labs/
+  tests; `lab` spec lookup defends against prototype poisoning
+  (Object.hasOwn); a rejected `execLine` promise still grades the lab
+  and dispatches its command event (status 1) with sem-terminal
+  swallowing the rethrown rejection; smaller review warnings: nullable
+  prototype-accessor guards, `sqlsimMounted` from actual plugin mounts,
+  unknown-lab stderr instead of silence, `@@port` per plane (6032/6033/
+  5432), SHOW DATABASES per database, atomic UPDATE SET evaluation,
+  bare `\dt`, mysql headers as written, curl host-only error.
+- **fix(sqlsim): second Robot Reviews pass on #115 (SEMTEX-071
+  follow-up).** Descriptor lookup no longer caches a pre-finalize miss
+  and the `plugins` getter mirrors the raw store until Lit installs the
+  real accessor; swallowed exec rejections leave a debug-level trace;
+  curl skips option VALUES when picking the URL (`curl -u user:secret
+  http://x` no longer names `user:secret` as the host); aggregates mix
+  with constants/sysvars (`SELECT COUNT(*), 1`) — only a bare column
+  alongside an aggregate is ERROR 1140; SUM over an empty/all-NULL set
+  returns NULL like MySQL; docs/CHANGELOG redaction lists gain the
+  space-separated `--password <pw>` form.## 2026-11-24
+
+- **feat(semext): `semext-draftamo-diagram` native JSON export/rehydration (THEROB-170, epic THEROB-130).** The element syncs a hidden `<semext-draftamo-data>` payload child — the native, versioned graph JSON (`v: 1`, `kind`, optional `label`, `nodes`, `edges`) — as the LAST child of the host and outside the `data-sem-chrome` container, so an exported document keeps it through `serialize()` + `sanitizeHtml()` (element carrier, not script). Authored diagrams re-emit after every re-render (compare-before-write, no churn); with no authored children `parseDiagram` hydrates from the payload — authored children win over a stale one and re-sync it; an invalid payload warns once and renders nothing. New `graphToJson`/`graphFromJson` strict v1 codec (`draftamo-diagram-model.ts`): null on any invalid input, never throws. Extraction mints ONE `semext-draftamo-diagram` record whose `graph` field carries the same v1 JSON; the node/edge/data children mint nothing, so records are identical with JS on or off; JS-off the payload is `display:none` (vocabulary CSS). Spec `spec/schema/semext/draftamo-diagram.md` "Data payload (export & rehydration)". Tests: 8 new scenarios, 21/21 green (#113).
+- **feat(semext): `semext-draftamo-diagram` camera toolbar + input feed (THEROB-169, epic THEROB-130 S4).** The 3D view gains camera controls, every one feature-detected against the mounted bundle (`viewer-src` is version-pinned — a bundle predating a member hides that control instead of rendering a dead button): new `draftamo-diagram-camera-ui.ts` toolbar factory (reset pairs `resetCameraPose` with `frameTo(null)`; fit frames the whole model; fly/orbit toggle drives `setCameraMode` with `aria-pressed`; preset select gated on `setCameraPose`, which v0.2.0 does not export — hidden until a bundle ships it; `?` help hint, Escape closes scoped to the bar; `role=toolbar` + aria-labels). The bundle attaches zero DOM listeners, so the element feeds it: chrome keydown/keyup add/remove pressed `KeyboardEvent.code`s on `viewer.keys` (typing targets never feed; teardown detaches and clears), viewer-host wheel deltas go to `wheelFly` (passive). Viewer host is keyboard-reachable and named (`role=img` + the shared accessible name, `tabIndex=0`). `prefers-reduced-motion` forces `animate: false`; camera failures warn, never throw out of a click handler. Adapter `ViewerInstance` gains the all-optional camera block mirroring the real bundle API. Tests: 8 new S4 scenarios, 18/18 green (#112).
+
+## 2026-11-17
+
+- **feat(semext): `semext-draftamo-diagram` `viewer-src` — lazy 3D path (THEROB-168, epic THEROB-130 S3 slice 2).** Optional `viewer-src` attribute: the 2D SVG renders first (fallback stays warm), then the Draftamo viewer bundle is lazily imported and the native `GraphDocument` 3D view replaces it atomically (construction + `setDocument` + `start` all complete before the swap); import/construction failure warns once and the SVG simply remains; stale-mount token guards re-entrant loads; teardown on disconnect. New `draftamo-diagram-3d-adapter.ts` (DiagramModel → viewer `GraphDocument`, derived fields only: node kind `class`, zero metrics, `trd3d` position/dimensions from the shared 2D `layout()` boxes, edge `depends_on`; injectable importer for tests). No-`viewer-src` behavior was unchanged as of slice 2; slice 3 then made the absent attribute default to the release-published CDN bundle. The 3D bundle build + loader live in the draftamo repo (companion PR therobotdrafts#64). Adapter tests 4/4 (fixture on #105 namespaced parts), element tests 5/5. Bot-review round: mount rework — host attached before viewer construction (no zero-size canvas), no teardown between token capture and construction (failure warn can't be silenced), failure disposes the orphan and restores the 2D SVG, teardown before the SVG re-render so a mounted loop can't rAF against a wiped host. Slice 3: `viewer-src` now defaults to the release-pinned CDN bundle (`https://cdn.derobot.is/draftamo/v<release>/draftamo-viewer.js`, immutable object; bumps only in the release that publishes it — `latest/` stays reachable via explicit `viewer-src`); `viewer-src=""` forces 2D-only; a failed/blocked load warns once and the 2D SVG remains.
+- **feat(core): `sem-badge` — inline status chip (THEROB-188).** `<sem-badge variant="success|warning|danger|info|neutral">text</sem-badge>`: glyph + text, never colour alone; vocabulary CSS only so JS-off reads the same, unknown variant → `neutral`. Spec `spec/schema/sem-badge.md`, schema entry, element, `test/unit/sem-badge.test.ts`.
+- **feat(agent-kit): `agent-kit-ref` — inline doc/artifact reference (THEROB-116).** `<agent-kit-ref kind="doc|artifact" id="<uuid>">Title</agent-kit-ref>`: authored text is the chip label and JS-off view; upgraded it is `role="link"`, focusable, and emits `agent-kit:ref-follow` {kind, id} on click/Enter/Space; invalid kind or UUID stays inert with one warning; fetches and navigates nothing (the host decides). New `spec/schema/agent-kit/ref.md`, schema entry, `elements.json`, vocabulary CSS, demo line, `test/unit/agent-kit-ref.test.ts`. Named `agent-kit-*` rather than `sem-ref` because it is bound to tobor records (precedent: `agent-kit-ticket-ref`).
+
+- **fix(semext): `semext-draftamo-diagram` children are `<semext-draftamo-node>` / `<semext-draftamo-edge>` (THEROB-116).** Bare `<node>` is already a defined part of `sem-site-tree`/`sem-file-tree`, so inline diagrams drew orphan-part validator warnings; the diagram now declares its own namespaced parts in `semtext.schema.json` (`partOf`), and the vocabulary CSS, schema doc, demo and tests follow.
+
+- **feat(semext): `semext-draftamo-diagram` — inline Draftamo diagram (THEROB-116).** The diagram XML is the authored children (`<node id label?>text</node>`, `<edge from to label?>`); no share link, no iframe, no fetch. Enhanced: SVG box-and-arrow layout by rank in a `data-sem-chrome` container (`role=img`, name `Diagram (uml-class): Hello → World`), authored children hidden but kept for extraction. JS-off: children read `Hello → World`. New `spec/schema/semext/draftamo-diagram.md`, `semtext.schema.json` entry, `elements.json` regenerated, vocabulary CSS, `web/demo/semext.html` section, `test/unit/semext-draftamo-diagram.test.ts`.
+
 ## 2026-11-11
 
 - **fix(shell): clean prompt — no rule above the input, just a blinking cursor.** The `.sem-shell-input` `border-top` drew a horizontal rule above the command prompt; removed it (and the `:focus` border-colour rule) so the prompt is the `$` label and a blinking accent caret (`caret-color: var(--sem-term-accent)`), terminal-style.
